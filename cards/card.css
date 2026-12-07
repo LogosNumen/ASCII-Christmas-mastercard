@@ -7,11 +7,19 @@ pre { margin: 0; line-height: 1.25; color: #f4f1e8; }
 .f { color: hsl(44, 90%, 60%); }
 .g { color: hsl(120, 55%, 45%); }
 .r { color: hsl(0, 85%, 60%); }
+.b { color: hsl(205, 85%, 65%); }
+.p { color: hsl(290, 70%, 72%); }
+.t { color: hsl(25, 45%, 45%); }
+.tw { animation: tw 1.4s ease-in-out infinite alternate; }      /* twinkling lights */
+.star { text-shadow: 0 0 8px hsl(48 100% 60%); }
+@keyframes tw { from { opacity: .3; } to { opacity: 1; text-shadow: 0 0 6px currentColor; } }
+@media (prefers-reduced-motion: reduce) { .tw { animation: none; } }
 a { margin-top: 2em; color: hsl(44, 90%, 60%); text-decoration: none; font-size: 15px; }
 a:hover, a:focus-visible { color: #fff; outline: none; }
 
 /* rose theme: message down the left, rose on the right */
 body.rose { display: block; padding: 0; }
+html.rose { background: radial-gradient(ellipse 55% 70% at 66% 45%, #2b0810 0%, #0d0308 45%, #000 85%); }
 body.rose #card { display: none; }
 .rose-msg { position: fixed; top: 0; bottom: 0; left: max(16px, 6vw); width: min(34rem, 40vw);
             display: flex; flex-direction: column; justify-content: space-between;
@@ -28,6 +36,7 @@ body.rose #card { display: none; }
 @keyframes blink { 50% { opacity: 0; } }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 760px) {
+  html.rose { background: radial-gradient(ellipse 90% 60% at 50% 45%, #2b0810 0%, #0d0308 50%, #000 90%); }
   .rose-msg { left: 16px; right: 16px; width: auto; padding: 5vh 0 4vh; }
   .rose-msg .grp { background: rgb(0 0 0 / .6); padding: .5em .7em; border-radius: 4px; }
 }

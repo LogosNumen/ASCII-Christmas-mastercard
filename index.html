@@ -5,8 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ASCII Christmas</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
-  canvas { display: block; outline: none; }
+  html, body { margin: 0; height: 100%; overflow: hidden; }
+  html { background: radial-gradient(ellipse 90% 75% at 50% 42%, #0b1a33 0%, #040a16 55%, #000 100%); }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; outline: none; }
   .ui { position: fixed; left: 16px; right: 16px; bottom: 10vh; margin: 0; text-align: center;
         font: 16px ui-monospace, Menlo, Consolas, monospace; color: hsl(44, 90%, 60%); }
   .ui[hidden] { display: none; }
@@ -29,187 +30,313 @@
   <p id="msg" role="status"></p>
   <button type="button" id="back">[ &lt; back to the tree ]</button>
 </form>
-<script>
-const cv = document.getElementById('c'), ctx = cv.getContext('2d');
-const TAU = Math.PI * 2, rnd = Math.random;
-const D = 24, YC = 4.6, PITCH = 0.32;                 // camera distance, look-at height, downward tilt
-const SPEED = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.08 : 0.35;
-const RAMP = '.:-=+*#%@';
+<script type="module">
+import { grid, glyphs, hsl, surface, pt, stars, still } from './cards/ascii.mjs';
 
-// ---- scene: a cloud of 3D points (y is up, ground at y=0) ----
-const P = [], G = [];                                  // tree scene, big-present scene
-let T = P;                                              // scene that add() writes into
-const add = (x, y, z, nx, ny, nz, k, o = {}) => T.push({ x, y, z, nx, ny, nz, k, ...o });
-const TREE = 0, ORN = 1, LIGHT = 2, TRUNK = 3, RING = 4, GIFT = 5, TEXT = 6, STAR = 7, NONE = 255;
+const cv = document.getElementById('c'), g = grid(cv), sky = stars(g);
+const TAU = Math.PI * 2, rnd = Math.random, clamp01 = x => x < 0 ? 0 : x > 1 ? 1 : x;
+const D = 26, YC = 5.4, PITCH = 0.3, cp = Math.cos(PITCH), sp = Math.sin(PITCH), SPEED = still ? 0.06 : 0.3, ROWS = 140;
+const RAMP = glyphs('.,:;-=+*#%@'), NR = RAMP.length, ramp = s => RAMP[s <= 0 ? 0 : s >= 1 ? NR - 1 : s * NR | 0];
+const [MID, PLUS, STAR, O, BAR, SLASH, DASH, BSLASH, BANG] = glyphs('·+*o|/-\\!'), RAYS = [BAR, SLASH, DASH, BSLASH];
+const STARRAMP = glyphs('+*#%@');
+const CROSS = [[-1, 0, MID], [1, 0, MID], [0, -1, MID], [0, 1, MID]];
+const unit = (x, y, z) => { const l = Math.hypot(x, y, z); return [x / l, y / l, z / l]; };
+const [LX, LY, LZ] = unit(-0.5, 0.62, -0.6), [HX, HY, HZ] = unit(LX, LY, LZ - 1);   // light, and the half-way vector for highlights
+const FOL = 1, FROST = 2, SOLID = 3, SHINY = 4, FAIRY = 5, BEAD = 6;
+const bounce = e => { const n = 7.5625, d = 2.75; return e < 1 / d ? n * e * e : e < 2 / d ? n * (e -= 1.5 / d) * e + 0.75 : e < 2.5 / d ? n * (e -= 2.25 / d) * e + 0.9375 : n * (e -= 2.625 / d) * e + 0.984375; };
+const smooth = x => x * x * (3 - 2 * x);
+const backOut = e => 1 + 2.70158 * (e - 1) ** 3 + 1.70158 * (e - 1) ** 2;
 
-// tree: 5 stacked tiers inside a cone envelope
-const H0 = 0.9, H1 = 10, TIERS = 5;
-const radius = h => {
-  const u = (h - H0) / (H1 - H0), frac = (u * TIERS) % 1;
-  return 3.6 * (1 - u) * (0.4 + 0.6 * (1 - frac));
-};
-for (let h = H0; h < H1; h += 0.09) {
-  const r = radius(h), n = Math.max(6, Math.round(TAU * r / 0.08));
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * TAU + rnd() * 0.05, c = Math.cos(a), s = Math.sin(a);
-    if (rnd() < 0.03) add(r * c, h, r * s, c, 0.45, s, ORN, { hue: [0, 45, 200, 290, 330][i % 5], ph: rnd() * TAU });
-    else add(r * c, h, r * s, c, 0.45, s, TREE, { v: rnd() });
-  }
+// ---- the tree: 7 drooping tiers of needles (y is up, ground at y = 0) ----
+const P = [], H0 = 1.4, TIERS = 7, TH = 2, STEP = 1.28, TOP = H0 + (TIERS - 1) * STEP + TH;
+const env = y => 3.9 * Math.max(0, 1 - (y - H0) / 9) ** 0.95;                 // the cone the tiers fill
+const tipOf = (i, a) => (0.5 + 0.5 * Math.cos((a + i * 0.7) * Math.round(7 + env(H0 + i * STEP) * 3))) ** 3;   // branch tips
+function tierR(i, y, a) {                                                       // radius of tier i at height y, angle a (0 = not in it)
+  const yb = H0 + i * STEP, f = (y - yb) / TH, tip = tipOf(i, a);
+  return f > 1 || f < -0.18 * tip ? 0 : env(yb) * (0.26 + 0.74 * Math.sqrt(1 - f)) * (1 + 0.1 * tip * (1 - f));
 }
-// rainbow garland spiralling up the tree
-for (let s = 0; s < 1; s += 0.0012) {
-  const h = 1.2 + s * 8.2, a = s * TAU * 5, r = radius(h) + 0.1;
-  add(r * Math.cos(a), h, r * Math.sin(a), Math.cos(a), 0.3, Math.sin(a), LIGHT, { s });
-}
-// trunk
-for (let h = 0; h < H0; h += 0.08)
-  for (let a = 0; a < TAU; a += 0.12) add(0.45 * Math.cos(a), h, 0.45 * Math.sin(a), Math.cos(a), 0, Math.sin(a), TRUNK);
-// golden clock-face ring on the ground
-const circle = (r, step) => { for (let a = 0; a < TAU; a += step / r) add(r * Math.cos(a), 0, r * Math.sin(a), 0, 1, 0, RING); };
-circle(6.3, 0.06); circle(5.9, 0.06); circle(4.6, 0.18); circle(1.3, 0.12);
-for (let i = 0; i < 60; i++) {
-  const a = (i / 60) * TAU, inner = i % 5 ? 5.6 : 5.3;
-  for (let r = inner; r < 5.9; r += 0.06) add(r * Math.cos(a), 0, r * Math.sin(a), 0, 1, 0, RING);
-}
-['XII','I','II','III','IV','V','VI','VII','VIII','IX','X','XI'].forEach((t, i) => {
-  const a = (i / 12) * TAU - Math.PI / 2;
-  add(5.0 * Math.cos(a), 0, 5.0 * Math.sin(a), 0, 1, 0, TEXT, { t });
-});
-// presents: boxes with a gold ribbon cross
-function gift(cx, cz, w, ht, hue) {
-  const st = 0.08, half = w / 2, rib = u => Math.abs(u) < 0.08;
-  for (let u = -half; u <= half; u += st) {
-    for (let v = -half; v <= half; v += st) add(cx + u, ht, cz + v, 0, 1, 0, GIFT, { hue, rib: rib(u) || rib(v) });
-    for (let y = 0; y <= ht; y += st) {
-      add(cx + u, y, cz - half, 0, 0, -1, GIFT, { hue, rib: rib(u) });
-      add(cx + u, y, cz + half, 0, 0, 1, GIFT, { hue, rib: rib(u) });
-      add(cx - half, y, cz + u, -1, 0, 0, GIFT, { hue, rib: rib(u) });
-      add(cx + half, y, cz + u, 1, 0, 0, GIFT, { hue, rib: rib(u) });
+const surfR = (y, a) => { let r = 0; for (let i = 0; i < TIERS; i++) r = Math.max(r, tierR(i, y, a)); return r; };
+for (let i = 0; i < TIERS; i++) {
+  const yb = H0 + i * STEP, R = env(yb);
+  for (let f = -0.18; f <= 1; f += 0.03) {
+    const y = yb + f * TH, m = Math.max(10, Math.round(TAU * R * (0.26 + 0.74 * Math.sqrt(1 - f)) * 1.1 / 0.06));
+    const slope = 0.37 * R / (TH * Math.sqrt(1.04 - f)), l = Math.hypot(1, slope);   // flat by the trunk, steep at the tips
+    for (let j = 0; j < m; j++) {
+      const a = (j + rnd()) / m * TAU, r = tierR(i, y, a) * (0.97 + rnd() * 0.06);
+      if (!r) continue;
+      const c = Math.cos(a), s = Math.sin(a);
+      const tip = tipOf(i, a), frost = tip > 0.7 && f > -0.14 && f < 0.06 && rnd() < 0.5;   // snow dusts the branch tips
+      P.push(pt(r * c, y, r * s, c / l, slope / l, s / l, frost ? FROST : FOL, 125 + rnd() * 25, tip, f));
     }
   }
 }
-gift(1.9, 2.0, 0.9, 0.7, 0); gift(-2.2, 1.3, 0.8, 0.6, 210); gift(0.4, -2.5, 1.0, 0.8, 320); gift(-1.2, -2.0, 0.6, 0.5, 45);
+for (let y = 0; y < H0 + 0.5; y += 0.05) for (let a = 0; a < TAU; a += 0.1)          // trunk
+  P.push(pt(0.45 * Math.cos(a), y, 0.45 * Math.sin(a), Math.cos(a), 0, Math.sin(a), SOLID, 22, 0.5, 0.3 + 0.12 * Math.sin(a * 9 + y * 3) ** 2));
 
-// the big present you open with a code: a box plus a two-loop bow, lifted to sit mid-screen
-T = G;
-gift(0, 0, 4.4, 3.4, 0);
-for (const side of [-1, 1])
-  for (let a = 0; a < TAU; a += 0.03) {
-    const c = Math.cos(a), s = Math.sin(a);
-    add(side * (0.75 + 0.7 * c), 3.4 + 0.55 + 0.55 * s, 0, c, s, 0, GIFT, { hue: 0, rib: true });
+// baubles with little gold caps, warm fairy lights, and a rainbow garland hung in swags
+const ball = (out, cx, cy, cz, r, h, sat) => {
+  const m = Math.round(4 * Math.PI * r * r / 0.0022);
+  for (let i = 0; i < m; i++) {
+    const y = 1 - 2 * (i + 0.5) / m, q = Math.sqrt(1 - y * y), a = i * 2.39996;
+    out.push(pt(cx + r * q * Math.cos(a), cy + r * y, cz + r * q * Math.sin(a), q * Math.cos(a), y, q * Math.sin(a), SHINY, h, sat, 0.55));
   }
-for (const p of G) p.y += 2.4;
-T = P;
-
-// ---- screen / buffers ----
-let W, H, FS, CW, COLS, ROWS, N, zb, CH, CL, KD, sky, mode = 'tree';
-function resize() {
-  const dpr = devicePixelRatio || 1;
-  W = innerWidth; H = innerHeight;
-  cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px';
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  FS = Math.max(7, Math.round(Math.min(W, H) / 75));
-  ctx.font = `${FS}px ui-monospace, Menlo, Consolas, monospace`;
-  ctx.textBaseline = 'top';
-  CW = ctx.measureText('M').width;
-  COLS = Math.ceil(W / CW); ROWS = Math.ceil(H / FS); N = COLS * ROWS;
-  zb = new Float32Array(N); CH = new Array(N); CL = new Array(N); KD = new Uint8Array(N);
-  sky = Array.from({ length: Math.round(N * 0.006) }, () => ({
-    i: Math.floor(rnd() * ROWS * 0.8) * COLS + Math.floor(rnd() * COLS), ph: rnd() * TAU, ch: '..·*+'[Math.floor(rnd() * 5)],
-  }));
+};
+const HUES = [[355, 0.85], [45, 0.85], [210, 0.35], [285, 0.7], [330, 0.8], [20, 0.85]];
+for (let k = 0; k < 44; k++) {
+  const v = 1 - Math.sqrt(1 - (k + 0.5) / 44), y = H0 + 0.35 + v * (TOP - H0 - 1.5), a = k * 2.39996 + 0.4, r = 0.13 + 0.13 * (1 - v);
+  const R = surfR(y, a) + r * 0.5, [h, sat] = HUES[k % HUES.length];
+  ball(P, R * Math.cos(a), y - r * 0.4, R * Math.sin(a), r, h, sat);
+  ball(P, R * Math.cos(a), y + r * 0.65, R * Math.sin(a), r * 0.28, 45, 0.6);
 }
-addEventListener('resize', resize);
-resize();
+for (let k = 0; k < 160; k++) {
+  const v = 1 - Math.sqrt(1 - (k + 0.5) / 160), y = H0 + 0.2 + v * (TOP - H0 - 0.9), a = k * 4.7998 + 1.1, R = surfR(y, a) + 0.04;
+  P.push(pt(R * Math.cos(a), y, R * Math.sin(a), Math.cos(a), 0.3, Math.sin(a), FAIRY, k % 7 ? 40 : 200, 0.8 + rnd() * 2.5));
+}
+for (let s = 0; s < 1; s += 0.0008) {
+  const a = s * TAU * 5.5, y = H0 + 0.55 + s * (TOP - H0 - 2.2) - 0.22 * Math.abs(Math.sin(a * 1.5)), R = surfR(y, a) + 0.07;
+  P.push(pt(R * Math.cos(a), y, R * Math.sin(a), Math.cos(a), 0.2, Math.sin(a), BEAD, 0, s));
+}
 
-// ---- projection (writes into PX, PY, PZ to avoid allocations) ----
-let ca = 1, sa = 0, F = 1, PX = 0, PY = 0, PZ = 0;
-const cp = Math.cos(PITCH), sp = Math.sin(PITCH);
-function proj(x, y, z) {
+// a wrapped present: patterned paper, a gold ribbon cross and a two-loop bow; lid and bow points go to `lid`
+function present(body, lid, cx, cz, w, ht, hue, pat, rot, lidH = 0) {
+  const half = w / 2, rw = w * 0.16, st = Math.min(0.05, w / 22), c = Math.cos(rot), s = Math.sin(rot), o = lidH ? 0.05 : 0;
+  const frac = x => (x % 1 + 1) % 1;
+  const paper = (a, b) => {                                                   // [hue, sat, lightness] at face coords a, b
+    if (pat === 1) return frac((a + b) / w * 4) < 0.5 ? [hue, 0.75, 0.5] : [hue, 0.12, 0.85];                     // candy stripes
+    if (pat === 2) { const da = frac(a / w * 5) - 0.5, db = frac(b / w * 5) - 0.5; return da * da + db * db < 0.06 ? [45, 0.8, 0.62] : [hue, 0.7, 0.42]; }
+    if (pat === 3) { const d1 = Math.abs(frac((a + b) / w * 4) - 0.5), d2 = Math.abs(frac((a - b) / w * 4) - 0.5);  // gold lattice
+      return Math.max(d1, d2) > 0.43 || (d1 < 0.09 && d2 < 0.09) ? [45, 0.9, 0.62] : [hue, 0.8, 0.52]; }
+    return [hue, 0.7, 0.45];
+  };
+  const add = (x, y, z, nx, ny, nz, a, b, rib) => {
+    const [h, u, v] = rib ? [45, 0.85, 0.55] : paper(a, b);
+    (lidH && y > ht - lidH - 1e-6 ? lid : body).push(pt(cx + x * c - z * s, y, cz + x * s + z * c, nx * c - nz * s, ny, nx * s + nz * c, rib ? SHINY : SOLID, h, u, v));
+  };
+  for (let a = -half - o; a <= half + o + 1e-6; a += st)
+    for (let b = -half - o; b <= half + o + 1e-6; b += st) add(a, ht, b, 0, 1, 0, a, b, Math.abs(a) < rw / 2 || Math.abs(b) < rw / 2);
+  for (let a = -half; a <= half + 1e-6; a += st)
+    for (let y = 0; y <= ht + 1e-6; y += st) {
+      const e = lidH && y > ht - lidH ? half + o : half, rib = Math.abs(a) < rw / 2;          // the lid overhangs a little
+      add(a, y, -e, 0, 0, -1, a, y, rib); add(a, y, e, 0, 0, 1, a, y, rib); add(-e, y, a, -1, 0, 0, a, y, rib); add(e, y, a, 1, 0, 0, a, y, rib);
+    }
+  const bw = rw * 1.05, lx = w * 0.19, hy = w * 0.2;
+  for (const side of [-1, 1])
+    for (const p of surface((u, v) => { const f = u * TAU, sn = Math.sin(f), x = side * lx * (1 - Math.cos(f)), y = hy * (sn > 0 ? sn : 0.12 * sn);
+        return [x, ht + 0.07 + y, (v - 0.5) * bw + side * x * 0.35]; }, Math.round(40 + w * 20), 6, SHINY))
+      add(p.x, p.y, p.z, p.nx, p.ny, p.nz, 0, 0, true);
+  ball(lidH ? lid : body, cx, ht + 0.08, cz, bw * 0.45, 45, 0.85);
+}
+present(P, P, 2.9, 2.4, 1.15, 0.85, 355, 1, 0.3);
+present(P, P, -3.3, 1.6, 1.0, 0.75, 210, 2, -0.4);
+present(P, P, 0.9, -3.8, 1.25, 0.95, 285, 3, 0.9);
+present(P, P, -2.5, -3.1, 0.85, 0.6, 20, 0, 0.2);
+present(P, P, 3.7, -1.2, 0.8, 1.05, 330, 2, 1.2);
+present(P, P, -0.6, 3.9, 0.9, 0.7, 140, 1, -0.9);
+
+// the golden clock-face ring on the ground (h holds the angle, v the brightness)
+const RG = [];
+const ringPt = (r, a, v) => RG.push(pt(r * Math.cos(a), 0, r * Math.sin(a), 0, 1, 0, 0, a, 0, v));
+for (const [r, step, v] of [[6.35, 0.035, 1], [6.15, 0.06, 0.55], [5.95, 0.035, 1], [4.7, 0.1, 0.6], [1.35, 0.05, 0.8]])
+  for (let a = 0; a < TAU; a += step / r) ringPt(r, a, v);
+for (let i = 0; i < 60; i++) for (let r = i % 5 ? 5.62 : 5.3; r < 5.95; r += 0.035) ringPt(r, i / 60 * TAU, i % 5 ? 0.7 : 1);
+const NUMS = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'].map((t, i) => ({ t: glyphs(t), a: i / 12 * TAU - Math.PI / 2 }));
+
+// the big present you open with a code
+const G = [], GL = [], GIFT_H = 3.6;
+present(G, GL, 0, 0, 4.4, GIFT_H, 355, 3, 0, 0.75);
+
+const flake = top => { const a = rnd() * TAU, r = Math.sqrt(rnd()) * 9.5; return { x: r * Math.cos(a), z: r * Math.sin(a), y: top ? 15 : rnd() * 15, v: 0.35 + rnd() * 0.6, ph: rnd() * TAU }; };
+const FLAKES = Array.from({ length: 360 }, () => flake(false));
+
+// ---- projection ----
+let F = 1, ca = 1, sa = 0, SX = 0, SY = 0, PX = 0, PY = 0, PZ = 0;
+function proj(x, y, z) {                                    // world -> screen px (SX, SY), cell (PX, PY), depth PZ
   y -= YC;
   const xr = x * ca - z * sa, zr = x * sa + z * ca;
   PZ = -y * sp + zr * cp;
   const d = D + PZ;
-  PX = Math.round((W / 2 + xr * F / d) / CW);
-  PY = Math.round((H * 0.45 - (y * cp + zr * sp) * F / d) / FS);
+  SX = g.w / 2 + xr * F / d; SY = g.h * 0.45 - (y * cp + zr * sp) * F / d;
+  PX = Math.floor(SX / g.cw); PY = Math.floor(SY / g.ch);
 }
-function plot(c, r, z, ch, col, k = NONE) {
-  if (c < 0 || r < 0 || c >= COLS || r >= ROWS) return;
-  const i = r * COLS + c;
-  if (z < zb[i]) { zb[i] = z; CH[i] = ch; CL[i] = col; KD[i] = k; }
-}
-const shadeOf = p => {                     // Lambert light from upper-left-front
-  const nx = p.nx * ca - p.nz * sa, nz0 = p.nx * sa + p.nz * ca;
-  const ny = p.ny * cp + nz0 * sp, nz = -p.ny * sp + nz0 * cp;
-  const l = (-0.45 * nx + 0.55 * ny - 0.7 * nz) / Math.hypot(p.nx, p.ny, p.nz);
-  return 0.2 + 0.8 * Math.max(0, l);
-};
-const ramp = s => RAMP[Math.min(RAMP.length - 1, Math.floor(s * RAMP.length))];
 
-// self-check: scene exists and the look-at point projects to screen centre
-console.assert(P.length > 5000, 'scene too sparse');
-F = 1000; proj(0, YC, 0);
-console.assert(PX === Math.round(W / 2 / CW) && PY === Math.round(H * 0.45 / FS), 'projection off-centre');
-
-function frame(ms) {
-  const t = ms / 1000, ang = t * SPEED;
-  ca = Math.cos(ang); sa = Math.sin(ang);
-  F = Math.min(0.62 * H * D / 11, 0.9 * W * D / 14);
-  zb.fill(1e9); CH.fill(''); KD.fill(NONE);
-
-  for (const s of sky) {                  // twinkling background, behind everything
-    const b = 0.5 + 0.5 * Math.sin(t * 1.5 + s.ph);
-    if (b > 0.15) { zb[s.i] = 1e8; CH[s.i] = s.ch; CL[s.i] = `rgba(220,225,255,${b * 0.8})`; }
-  }
-
-  for (const p of mode === 'tree' ? P : G) {
-    proj(p.x, p.y, p.z);
-    const z = PZ;
+// rev: height grown so far; scat 0..1: burst apart; dy, sc: lift and scale; open 0..1: lid flies off; hit: kind for clicks
+function drawPoints(arr, t, { rev = Infinity, scat = 0, dy = 0, sc = 1, open = 0, hit = 0 } = {}) {
+  const tilt = open * 1.1, ct = Math.cos(tilt), st = Math.sin(tilt), lift = open * open * 6;
+  for (const p of arr) {
+    if (p.y > rev + p.ph * 0.06 || p.ph < scat * TAU) continue;            // not grown yet / already dissolved
+    let rx = p.nx * ca - p.nz * sa, rz = p.nx * sa + p.nz * ca, ry = p.ny * cp + rz * sp;
+    rz = -p.ny * sp + rz * cp;
+    if (rz > 0.5 && p.k <= FROST) continue;                                // needles facing away are hidden anyway
+    let x = p.x, y = p.y, z = p.z;
+    if (scat) { const k = scat * scat * 7 * (0.3 + p.ph / TAU); x += p.nx * k; y += (p.ny + 0.8) * k; z += p.nz * k; }
+    if (open) { const yl = y - GIFT_H, x0 = x; x = x0 * ct - yl * st + open * 1.5; y = GIFT_H + x0 * st + yl * ct + lift; }
+    if (sc !== 1) { x *= sc; z *= sc; y = 2 + (y - 2) * sc; }
+    proj(x, y + dy, z);
+    const i = g.at(PX, PY, PZ);
+    if (i < 0) continue;
+    if (rz > 0) { rx = -rx; ry = -ry; rz = -rz; }                         // two-sided: ribbons and bows show their lit face
+    const dif = Math.max(0, LX * rx + LY * ry + LZ * rz), fog = 0.6 + 0.4 * clamp01((7 - PZ) / 14);
+    let gl, col;
     switch (p.k) {
-      case TREE: { const s = shadeOf(p); plot(PX, PY, z, ramp(s), `hsl(${105 + p.v * 35},${50 + p.v * 30}%,${8 + s * 48}%)`, TREE); break; }
-      case ORN: { const b = 0.55 + 0.45 * Math.sin(t * 4 + p.ph); plot(PX, PY, z - 0.05, b > 0.6 ? '@' : 'o', `hsl(${p.hue},100%,${35 + b * 35}%)`, TREE); break; }
-      case LIGHT: { const b = Math.sin(t * 6 + p.s * 300); plot(PX, PY, z - 0.1, b > 0 ? '*' : '+', `hsl(${(p.s * 1080 + t * 120) % 360},100%,${55 + b * 15}%)`, TREE); break; }
-      case TRUNK: { const s = shadeOf(p); plot(PX, PY, z, '#', `hsl(25,55%,${10 + s * 25}%)`, TREE); break; }
-      case RING: { const b = Math.max(0, Math.min(1, (7 - z) / 14)); plot(PX, PY, z, ramp(0.1 + b * 0.5), `hsl(44,90%,${18 + b * 42}%)`); break; }
-      case GIFT: { const s = shadeOf(p); plot(PX, PY, z, p.rib ? '+' : ramp(s), p.rib ? `hsl(48,100%,${35 + s * 35}%)` : `hsl(${p.hue},80%,${22 + s * 40}%)`); break; }
-      case TEXT: { const b = Math.max(0, Math.min(1, (7 - z) / 14)), c0 = PX - (p.t.length >> 1);
-        for (let j = 0; j < p.t.length; j++) plot(c0 + j, PY, z - 0.01, p.t[j], `hsl(44,95%,${25 + b * 45}%)`); break; }
+      case FOL: {
+        const band = 1 - 0.62 * smooth(clamp01((p.v - 0.05) / 0.6));      // bright drooping tips, deep shadow under the tier above
+        const s = (0.3 + 0.7 * dif) * band * (0.82 + 0.06 * p.ph) + 0.12 * clamp01(-p.v * 6);
+        col = hsl(p.h - 25 * p.u, 0.55 + 0.2 * p.u, fog * (0.08 + 0.48 * s)); gl = ramp(s * 1.15 + 0.05 * p.u); break;
+      }
+      case FROST: { const s = 0.35 + 0.65 * dif; col = hsl(205, 0.25, fog * (0.45 + 0.45 * s)); gl = ramp(s); break; }
+      case SOLID: { const s = 0.2 + 0.8 * dif; col = hsl(p.h, p.u, fog * p.v * (0.3 + 0.9 * s)); gl = ramp(0.2 + 0.75 * s); break; }
+      case SHINY: {
+        const s = 0.2 + 0.8 * dif, hl = Math.max(0, HX * rx + HY * ry + HZ * rz) ** 40;
+        col = hsl(p.h, p.u * (1 - 0.5 * hl), fog * Math.min(0.97, p.v * (0.25 + 0.85 * s) + 0.6 * hl)); gl = ramp(s + hl);
+        if (hl > 0.5) g.glow(PX, PY, col, 0.05);
+        break;
+      }
+      case FAIRY: {
+        const b = 0.5 + 0.5 * Math.sin(t * (1 + p.u) + p.ph);
+        col = hsl(p.h, p.h > 100 ? 0.6 : 0.95, 0.55 + 0.4 * b); gl = b > 0.75 ? STAR : b > 0.35 ? PLUS : MID;
+        g.glow(PX, PY, col, 0.22 * b);
+        if (b > 0.93) for (const [dc, dr, ch] of CROSS) g.put(PX + dc, PY + dr, PZ - 0.01, ch, col, hit);   // a brief sparkle
+        break;
+      }
+      case BEAD: {
+        const b = (0.5 + 0.5 * Math.sin(p.u * 140 - t * 5)) ** 2;          // pulses chase up the garland
+        col = hsl(p.u * 1080 + t * 40, 1, 0.45 + 0.35 * b); gl = b > 0.6 ? STAR : b > 0.25 ? O : MID;
+        if (b > 0.5) g.glow(PX, PY, col, 0.05 * b); break;
+      }
+    }
+    if (rev - p.y < 0.45) { col = hsl(48, 1, 0.8); gl = p.ph < 3 ? STAR : PLUS; }     // sparkling growth front
+    g.set(i, PZ, gl, col, hit);
+  }
+}
+
+function drawRing(t, reveal, scat) {                       // drawn from XII round, like a clock hand
+  const shown = a => (a - 1.5 * Math.PI + 2 * TAU) % TAU <= reveal * TAU * 1.2;
+  for (const p of RG) {
+    if (!shown(p.h) || p.ph < scat * TAU) continue;
+    proj(p.x, 0, p.z);
+    const i = g.at(PX, PY, PZ);
+    if (i < 0) continue;
+    const near = clamp01((7 - PZ) / 14), glint = Math.max(0, Math.cos(p.h - t * 0.7)) ** 30, s = 0.12 + 0.55 * near * p.v + 0.55 * glint;
+    const col = hsl(44 - 6 * glint, 0.9, 0.12 + 0.55 * s);
+    g.set(i, PZ, ramp(s), col);
+    if (glint > 0.4) g.glow(PX, PY, col, 0.01);
+  }
+  for (const n of NUMS) {
+    if (!shown(n.a) || scat > 0.5) continue;
+    proj(5 * Math.cos(n.a), 0, 5 * Math.sin(n.a));
+    const near = clamp01((7 - PZ) / 14), glint = Math.max(0, Math.cos(n.a - t * 0.7)) ** 30, col = hsl(44, 0.95, 0.2 + 0.45 * near + 0.3 * glint);
+    for (let j = 0; j < n.t.length; j++) g.put(PX - (n.t.length >> 1) + j, PY, PZ - 0.01, n.t[j], col);
+  }
+}
+
+function star(t, sc) {                                      // bevelled gold star facing you, with turning rays and a halo
+  if (sc <= 0) return;
+  proj(0, TOP + 0.45, 0);
+  const sx = SX, sy = SY, z = -1e6, rho = 0.85 * F / (D + PZ) * sc, cw = g.cw, ch = g.ch, pulse = 0.85 + 0.15 * Math.sin(t * 2.2);
+  const R = rho * 2.1, c0 = Math.floor((sx - R) / cw), c1 = Math.ceil((sx + R) / cw), r0 = Math.floor((sy - R) / ch), r1 = Math.ceil((sy + R) / ch);
+  for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) {
+    const dx = (c + 0.5) * cw - sx, dy = (r + 0.5) * ch - sy, d = Math.hypot(dx, dy), th = Math.atan2(dx, -dy);
+    const k = Math.round(th / (TAU / 5)), off = th - k * TAU / 5, edge = rho * (0.4 + 0.6 * (1 - Math.abs(off) / (TAU / 10)) ** 1.4);
+    if (d < edge) {
+      const lit = 0.5 + 0.5 * Math.cos(k * TAU / 5 + Math.sign(off) * Math.PI / 2 + 0.75), s = Math.min(1, 0.25 + 0.55 * lit + 0.4 * (1 - d / edge) ** 2);
+      g.put(c, r, z, STARRAMP[Math.min(4, s * 5 | 0)], hsl(36 + 16 * lit, 1, 0.3 + 0.5 * s), 1);
+      continue;
+    }
+    for (let j = 0; j < 8; j++) {
+      const a = j * TAU / 8 + t * 0.2, len = rho * (j % 2 ? 1.25 : 1.9) * (0.85 + 0.15 * Math.sin(t * 2 + j));
+      let da = (th - a) % TAU; da = da > Math.PI ? da - TAU : da < -Math.PI ? da + TAU : da;
+      if (d < len && Math.abs(da) * d < cw * 0.7)
+        g.put(c, r, z + 1, RAYS[Math.round((a % Math.PI) / (Math.PI / 4)) % 4], hsl(48, 1, 0.25 + 0.5 * (1 - d / len) * pulse), 1);
     }
   }
+  const gold = hsl(46, 1, 0.6);
+  g.glow(Math.floor(sx / cw), Math.floor(sy / ch), gold, 2.2 * sc * pulse);
+  for (let j = 0; j < 5; j++) g.glow(Math.floor((sx + Math.sin(j * TAU / 5) * rho) / cw), Math.floor((sy - Math.cos(j * TAU / 5) * rho) / ch), gold, 0.4 * sc);
+}
 
-  // star on top, always in front
-  if (mode === 'tree') {
-    proj(0, H1 + 0.35, 0);
-    const glow = 0.5 + 0.5 * Math.sin(t * 3);
-    [' \\|/ ', '--*--', ' /|\\ '].forEach((row, dy) => {
-      for (let dx = 0; dx < 5; dx++) if (row[dx] !== ' ')
-        plot(PX - 2 + dx, PY - 1 + dy, -1e9, row[dx], `hsl(50,100%,${row[dx] === '*' ? 85 : 55 + glow * 20}%)`, TREE);
-    });
+function snow(t, dt) {
+  for (const f of FLAKES) {
+    if (!still) { f.y -= f.v * dt; f.x += Math.sin(t * 0.8 + f.ph) * 0.25 * dt; if (f.y < 0) Object.assign(f, flake(true)); }
+    proj(f.x, f.y, f.z);
+    const near = clamp01((8 - PZ) / 16);
+    g.put(PX, PY, PZ, near > 0.75 ? STAR : near > 0.45 ? PLUS : MID, hsl(210, 0.35, 0.3 + 0.55 * near));
   }
+}
 
-  ctx.fillStyle = '#000';
-  ctx.fillRect(0, 0, W, H);
-  for (let i = 0; i < N; i++) {
-    if (!CH[i]) continue;
-    ctx.fillStyle = CL[i];
-    ctx.fillText(CH[i], (i % COLS) * CW, Math.floor(i / COLS) * FS);
+function sparkles(t, dy, sc) {                              // a twinkling ring orbiting the present
+  for (let k = 0; k < 150; k++) {
+    const a = k / 150 * TAU + t * (k % 3 ? 0.45 : -0.3), r = (3.6 + 0.8 * Math.sin(k * 7.1)) * sc;
+    proj(r * Math.cos(a), 2 + 1.6 * Math.sin(k * 2.3 + t * 0.8) * sc + dy, r * Math.sin(a));
+    const b = 0.5 + 0.5 * Math.sin(t * 3 + k * 1.7), col = hsl(k % 4 ? 46 : 200, 0.9, 0.5 + 0.4 * b);
+    g.put(PX, PY, PZ, b > 0.75 ? STAR : b > 0.35 ? PLUS : MID, col);
+    if (b > 0.6) g.glow(PX, PY, col, 0.2 * b);
   }
+}
+
+function burst(e, dy) {                                     // light pouring out of the opened box
+  for (let k = 0; k < 80; k++) {
+    const x = ((k * 0.618) % 1 - 0.5) * 3.6, z = ((k * 0.377 + 0.2) % 1 - 0.5) * 3.6, h = e * (2.5 + 5 * ((k * 0.731) % 1));
+    for (let y = 0; y < h; y += 0.1) { proj(x, GIFT_H + dy + y, z); g.put(PX, PY, PZ, y > h - 0.3 ? STAR : y > h * 0.6 ? BANG : BAR, hsl(48, 0.9, 0.9 - 0.55 * y / h)); }
+  }
+  proj(0, GIFT_H + dy + 1, 0);
+  g.glow(PX, PY, hsl(46, 1, 0.7), 8 * e);
+}
+
+addEventListener('resize', () => g.resize(ROWS));
+g.resize(ROWS);
+
+// self-check: the scene exists and the look-at point projects to the middle of the screen
+console.assert(P.length > 20000 && G.length > 5000 && GL.length > 500, 'scene too sparse');
+F = 1000; proj(0, YC, 0);
+console.assert(Math.abs(SX - g.w / 2) < 1e-6 && Math.abs(SY - g.h * 0.45) < 1e-6, 'projection off-centre');
+
+// modes: tree (grows in) -> leave (tree bursts apart) -> gift (present drops in) -> open (lid flies off) or back (shrinks) -> tree
+let mode = 'tree', since = 0, last = 0, target = null;
+function frame(ms) {
+  const t = ms / 1000, dt = Math.min(0.05, t - last), T = t - since;
+  last = t;
+  ca = Math.cos(t * SPEED); sa = Math.sin(t * SPEED);
+  F = Math.min(0.054 * g.h * D, 0.92 * g.w * D / (g.w < g.h ? 10.5 : 13.4));   // portrait: let the ring run off the sides
+  g.clear();
+  sky(t);
+  if (mode === 'tree' || mode === 'leave') {
+    const grow = still || mode === 'leave' ? 1 : clamp01(T / 2.6), scat = mode === 'leave' ? clamp01(T / 0.8) : 0;
+    snow(t, dt);
+    drawPoints(P, t, { rev: grow < 1 ? -0.5 + grow * (TOP + 1) : Infinity, scat, hit: 1 });
+    drawRing(t, grow, scat);
+    star(t, scat ? 1 - scat : still ? 1 : backOut(clamp01((T - 2.4) / 0.6)));
+    if (scat >= 1) { mode = 'gift'; since = t; }
+  } else {
+    F *= 1.6;
+    snow(t, dt);
+    const e = clamp01(T / (mode === 'back' ? 0.45 : 0.9)), open = mode === 'open' ? (still ? 1 : clamp01(T / 1.1)) : 0;
+    const dy = YC - 2 + (mode === 'gift' && !still ? (1 - bounce(e)) * 10 : 0) + (still ? 0 : 0.12 * Math.sin(t * 1.7));
+    const sc = mode === 'back' ? 1 - e : 1;
+    drawPoints(G, t, { dy, sc });
+    drawPoints(GL, t, { dy, sc, open });
+    sparkles(t, dy, sc);
+    if (open) { burst(open, dy); if (target && (T > 1.15 || still)) { location.href = target; target = null; } }
+    if (mode === 'back' && e >= 1) { mode = 'tree'; since = t; }
+  }
+  g.draw();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
-// ---- hub: click the tree -> present -> code -> cards/<code>.html ----
+// ---- hub: click the tree -> present -> code -> cards/card.html#code ----
 const hint = document.getElementById('hint'), form = document.getElementById('gift');
 const input = document.getElementById('code'), msg = document.getElementById('msg');
-const onTree = e => {                                  // true if the cell under the pointer (or next to it) is tree
-  const c = Math.floor(e.clientX / CW), r = Math.floor(e.clientY / FS);
-  for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) {
+const onTree = e => {                                       // true if a cell near the pointer is tree or present
+  const c = Math.floor(e.clientX * g.w / innerWidth / g.cw), r = Math.floor(e.clientY * g.h / innerHeight / g.ch);
+  for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
     const rr = r + dr, cc = c + dc;
-    if (rr >= 0 && cc >= 0 && rr < ROWS && cc < COLS && KD[rr * COLS + cc] === TREE) return true;
+    if (rr >= 0 && cc >= 0 && rr < g.rows && cc < g.cols && g.kind[rr * g.cols + cc]) return true;
   }
   return false;
 };
 function show(m) {
-  mode = m;
+  mode = m === 'gift' ? (still ? 'gift' : 'leave') : (still ? 'tree' : 'back');
+  since = performance.now() / 1000;
   hint.hidden = m !== 'tree'; form.hidden = m === 'tree'; msg.textContent = '';
   if (m === 'gift') { input.value = ''; input.focus(); } else cv.focus();
 }
@@ -217,9 +344,11 @@ cv.addEventListener('pointermove', e => { cv.style.cursor = mode === 'tree' && o
 cv.addEventListener('click', e => { if (mode === 'tree' && onTree(e)) show('gift'); });
 cv.addEventListener('keydown', e => { if (mode === 'tree' && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); show('gift'); } });
 document.getElementById('back').addEventListener('click', () => show('tree'));
-addEventListener('keydown', e => { if (e.key === 'Escape' && mode === 'gift') show('tree'); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && mode !== 'tree') show('tree'); });
+addEventListener('pageshow', e => { if (e.persisted) show('tree'); });   // coming Back from a card: start over, not mid-unwrap
 form.addEventListener('submit', async e => {
   e.preventDefault();
+  if (mode === 'open') return;
   const { derive, normalize, isValidCode } = await import('./cards/crypt.mjs');
   const code = normalize(input.value);
   if (!isValidCode(code)) { msg.textContent = '* codes are letters, numbers and dashes *'; return; }
@@ -227,7 +356,7 @@ form.addEventListener('submit', async e => {
   const { id } = await derive(code);
   const res = await fetch(`cards/${id}.json`, { method: 'HEAD' });
   if (!res.ok) { msg.textContent = '* hmm, that code does not open anything *'; return; }
-  location.href = `cards/card.html#${code}`;
+  target = `cards/card.html#${code}`; mode = 'open'; since = performance.now() / 1000;
 });
 </script>
 </body>
