@@ -17,7 +17,12 @@
   const code = normalize(decodeURIComponent(location.hash.slice(1)));
   let text = null;
   try { if (isValidCode(code)) text = await openCard(code); } catch { /* wrong key or bad file: treat as no card */ }
-  renderCard(text ?? 'This present will not open.\n\nCheck your code and try again.');
+  // a card that starts with "@name" on its own line uses themes/name.mjs instead of the framed default
+  const theme = text?.replace(/\r/g, '').match(/^@([a-z]+)\n/);
+  if (theme) {
+    const body = text.replace(/\r/g, '').slice(theme[0].length);
+    try { (await import(`./themes/${theme[1]}.mjs`)).default(body); } catch { renderCard(body); }
+  } else renderCard(text ?? 'This present will not open.\n\nCheck your code and try again.');
 </script>
 </body>
 </html>

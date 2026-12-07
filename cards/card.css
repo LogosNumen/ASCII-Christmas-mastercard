@@ -2,10 +2,32 @@ html { background: #000; }   /* only on html, so the snow canvas (z-index -1) sh
 html, body { margin: 0; min-height: 100%; }
 body { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 100vh;
        padding: 24px 16px; box-sizing: border-box; font-family: ui-monospace, Menlo, Consolas, monospace; }
-canvas { position: fixed; inset: 0; z-index: -1; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; z-index: -1; }
 pre { margin: 0; line-height: 1.25; color: #f4f1e8; }
 .f { color: hsl(44, 90%, 60%); }
 .g { color: hsl(120, 55%, 45%); }
 .r { color: hsl(0, 85%, 60%); }
 a { margin-top: 2em; color: hsl(44, 90%, 60%); text-decoration: none; font-size: 15px; }
 a:hover, a:focus-visible { color: #fff; outline: none; }
+
+/* rose theme: message down the left, rose on the right */
+body.rose { display: block; padding: 0; }
+body.rose #card { display: none; }
+.rose-msg { position: fixed; top: 0; bottom: 0; left: max(16px, 6vw); width: min(34rem, 40vw);
+            display: flex; flex-direction: column; justify-content: space-between;
+            padding: 9vh 0 6vh; box-sizing: border-box; color: #f4f1e8; }
+.rose-msg p { margin: 0; }
+.rose-msg .top { margin: 0; font-size: clamp(28px, 4.2vw, 58px); line-height: 1.1; font-weight: 700;
+                 color: hsl(352, 85%, 62%); text-shadow: 0 0 18px hsl(352 90% 50% / .55); }
+.rose-msg .mid { font-size: clamp(15px, 1.45vw, 20px); line-height: 1.75; text-shadow: 0 0 10px #000; }
+.rose-msg .bot { font-size: clamp(16px, 1.7vw, 23px); line-height: 1.5; color: hsl(44, 90%, 64%);
+                 text-shadow: 0 0 14px hsl(44 90% 50% / .4); }
+.rose-msg .orn { color: hsl(44, 90%, 60%); opacity: .8; white-space: pre; margin: .7em 0; }
+.rose-msg a { display: inline-block; margin-top: 1.4em; }
+.typing::after { content: '\2588'; animation: blink 1s steps(1) infinite; color: hsl(44, 90%, 60%); }
+@keyframes blink { 50% { opacity: 0; } }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 760px) {
+  .rose-msg { left: 16px; right: 16px; width: auto; padding: 5vh 0 4vh; }
+  .rose-msg .grp { background: rgb(0 0 0 / .6); padding: .5em .7em; border-radius: 4px; }
+}
