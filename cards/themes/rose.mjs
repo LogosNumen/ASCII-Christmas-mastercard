@@ -1,16 +1,17 @@
 // Rose theme: a single 3D ASCII rose blooms and turns on the right; the message types out on the left.
 // Card text: top block, a line of ---, middle block, a line of ---, bottom block.
+// The hub (index.html) reuses head and leaf for the small roses falling round its tree, and ramp for its petals.
 import { grid, glyphs, hsl, surface, stars, still } from '../ascii.mjs';
 
 const TAU = Math.PI * 2;
 const STEM = 2.6, HEAD = 1.55, YC = 2.2, D = 10, PITCH = 0.55, ROWS = 165;
 const PETAL = 1, STALK = 2, LEAF = 3, FALLEN = 4, THORN = 5;
-const RAMP = glyphs('.,:;i1tfLCG08@'), NR = RAMP.length, ramp = s => RAMP[s <= 0 ? 0 : s >= 1 ? NR - 1 : s * NR | 0];
+export const RAMP = glyphs('.,:;i1tfLCG08@'), NR = RAMP.length, ramp = s => RAMP[s <= 0 ? 0 : s >= 1 ? NR - 1 : s * NR | 0];
 const [MID, PLUS, STAR, DEG] = glyphs('·+*°');
 const clamp01 = x => x < 0 ? 0 : x > 1 ? 1 : x, smooth = x => x * x * (3 - 2 * x), rnd = Math.random;
 
 // the classic parametric rose; `bloom` 0..1 opens the petals, outer ones first, and their rims roll outward
-const head = bloom => (a, x) => {
+export const head = bloom => (a, x) => {
   const t = a * 17 * Math.PI - 2 * Math.PI;
   const open = 0.72 * Math.PI / 2 * Math.exp(-t / (8 * Math.PI));   // 0.72: a cupped bloom, not a flat one
   const shut = 0.15 + 0.25 * (1 - a), k = smooth(clamp01(bloom * 1.5 - a * 0.5));
@@ -43,7 +44,7 @@ function staticParts() {
 
 // leaves: serrated, arcing out and drooping; `flut` lifts them a little in the breeze
 const LEAVES = [[0.95, 0.35, 1.05], [1.65, Math.PI + 0.5, 0.9], [0.55, Math.PI * 1.6, 0.6]];
-const leaf = (y0, dir, len, flut) => (s, v) => {
+export const leaf = (y0, dir, len, flut) => (s, v) => {
   const w = (v * 2 - 1) * 0.36 * len * Math.sin(Math.PI * s) ** 0.8 * (1 - 0.25 * (s * 11 % 1)), along = s * len;   // serrated edge
   const [bx, bz] = stemAt(y0), dx = Math.cos(dir), dz = Math.sin(dir);
   const lift = along * (0.55 + flut) - along * along * 0.45 - Math.abs(w) * 0.3;     // arcs up, droops, edges curl

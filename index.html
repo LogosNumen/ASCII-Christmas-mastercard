@@ -32,6 +32,7 @@
 </form>
 <script type="module">
 import { grid, glyphs, hsl, surface, pt, stars, still } from './cards/ascii.mjs';
+import { head, leaf, ramp as roseRamp } from './cards/themes/rose.mjs';
 
 const cv = document.getElementById('c'), g = grid(cv), sky = stars(g);
 const TAU = Math.PI * 2, rnd = Math.random, clamp01 = x => x < 0 ? 0 : x > 1 ? 1 : x;
@@ -42,7 +43,7 @@ const STARRAMP = glyphs('+*#%@');
 const CROSS = [[-1, 0, MID], [1, 0, MID], [0, -1, MID], [0, 1, MID]];
 const unit = (x, y, z) => { const l = Math.hypot(x, y, z); return [x / l, y / l, z / l]; };
 const [LX, LY, LZ] = unit(-0.5, 0.62, -0.6), [HX, HY, HZ] = unit(LX, LY, LZ - 1);   // light, and the half-way vector for highlights
-const FOL = 1, FROST = 2, SOLID = 3, SHINY = 4, FAIRY = 5, BEAD = 6;
+const FOL = 1, FROST = 2, SOLID = 3, SHINY = 4, FAIRY = 5, BEAD = 6, PETAL = 7, LOOSE = 8;
 const bounce = e => { const n = 7.5625, d = 2.75; return e < 1 / d ? n * e * e : e < 2 / d ? n * (e -= 1.5 / d) * e + 0.75 : e < 2.5 / d ? n * (e -= 2.25 / d) * e + 0.9375 : n * (e -= 2.625 / d) * e + 0.984375; };
 const smooth = x => x * x * (3 - 2 * x);
 const backOut = e => 1 + 2.70158 * (e - 1) ** 3 + 1.70158 * (e - 1) ** 2;
@@ -148,6 +149,33 @@ present(G, GL, 0, 0, 4.4, GIFT_H, 355, 3, 0, 0.75);
 const flake = top => { const a = rnd() * TAU, r = Math.sqrt(rnd()) * 9.5; return { x: r * Math.cos(a), z: r * Math.sin(a), y: top ? 15 : rnd() * 15, v: 0.35 + rnd() * 0.6, ph: rnd() * TAU }; };
 const FLAKES = Array.from({ length: 360 }, () => flake(false));
 
+// small roses (Kay's rose, reused) and loose petals: they fall round the tree, and drift down behind the present
+const [, BASE] = head(1)(0, 0);                                     // where the open bloom meets its stem
+const ROSE = surface(head(0.7), 300, 7, PETAL);
+const PETL = surface((s, v) => {                                    // a loose petal: narrow base, broad rounded end with a small notch, cupped
+  const th = (v * 2 - 1) * 0.75, r = s * (0.25 + 0.75 * Math.max(0, Math.cos(th / 0.75 * Math.PI / 2)) ** 0.5) * (1 - 0.15 * Math.exp(-((th / 0.15) ** 2)));
+  const x = r * Math.cos(th), z = r * Math.sin(th);
+  return [(x - 0.45) * 0.55, (0.45 * z * z + 0.2 * x * x - 0.5 * Math.max(0, s - 0.75) ** 2) * 0.55, z * 0.55];   // about 0.5 long, 0.4 wide
+}, 12, 14, LOOSE);
+surface((u, v) => [0.09 * Math.cos(v * TAU), BASE - 3 * u, 0.09 * Math.sin(v * TAU)], 50, 6, SOLID, 115, ROSE);   // stem
+surface(leaf(BASE - 1.5, 0.5, 1.3, 0), 30, 8, SOLID, 125, ROSE);
+for (const p of ROSE) { p.x *= 0.55; p.y = (p.y - BASE) * 0.55; p.z *= 0.55; if (p.k === SOLID) { p.u = 0.55; p.v = 0.6; } }   // stem 1.65 long
+const TREEFALL = Array.from({ length: 29 }, (_, k) => ({ rose: k < 5, m: new Float64Array(12) }));
+const GIFTFALL = Array.from({ length: 36 }, () => ({ rose: false, m: new Float64Array(12) }));
+function drop(f, top) {                                             // (re)start one high above the scene
+  Object.assign(f, { T: 0, y0: top, a: rnd() * TAU, r: 2.6 + rnd() * 5, xc: rnd() * 2 - 1, zc: 4.5 + rnd() * 11.5, ph: rnd() * TAU,
+    v: f.rose ? 0.8 + rnd() * 0.3 : 0.5 + rnd() * 0.4, w: 0.06 + rnd() * 0.1, wf: 1.5 + rnd() * 0.7, hue: f.rose ? 348 + rnd() * 6 : 334 + rnd() * 22 });
+}
+for (const f of TREEFALL) { drop(f, 20); f.T = rnd() * (20 / f.v + 5); }   // start mid-fall, a few already lying on the ground
+for (const f of GIFTFALL) { drop(f, YC + 10); f.T = rnd() * 21 / f.v; }
+function pose(m, yaw, tilt, roll, x, y, z) {                        // m: turn by roll (z), then tilt (x), then yaw (y); then move to x, y, z
+  const c1 = Math.cos(yaw), s1 = Math.sin(yaw), c2 = Math.cos(tilt), s2 = Math.sin(tilt), c3 = Math.cos(roll), s3 = Math.sin(roll);
+  m[0] = c1 * c3 + s1 * s2 * s3; m[1] = s1 * s2 * c3 - c1 * s3; m[2] = s1 * c2;
+  m[3] = c2 * s3; m[4] = c2 * c3; m[5] = -s2;
+  m[6] = c1 * s2 * s3 - s1 * c3; m[7] = s1 * s3 + c1 * s2 * c3; m[8] = c1 * c2;
+  m[9] = x; m[10] = y; m[11] = z;
+}
+
 // ---- projection ----
 let F = 1, ca = 1, sa = 0, SX = 0, SY = 0, PX = 0, PY = 0, PZ = 0;
 function proj(x, y, z) {                                    // world -> screen px (SX, SY), cell (PX, PY), depth PZ
@@ -160,21 +188,28 @@ function proj(x, y, z) {                                    // world -> screen p
 }
 
 // rev: height grown so far; scat 0..1: burst apart; dy, sc: lift and scale; open 0..1: lid flies off; hit: kind for clicks
-function drawPoints(arr, t, { rev = Infinity, scat = 0, dy = 0, sc = 1, open = 0, hit = 0 } = {}) {
-  const tilt = open * 1.1, ct = Math.cos(tilt), st = Math.sin(tilt), lift = open * open * 6;
+// m: pose of a falling rose or petal (see pose()); hue: its colour; gone 0..1: fading away
+function drawPoints(arr, t, { rev = Infinity, scat = 0, dy = 0, sc = 1, open = 0, hit = 0, m = null, hue = 0, gone = 0 } = {}) {
+  const tilt = open * 1.1, ct = Math.cos(tilt), st = Math.sin(tilt), lift = open * open * 6, cut = Math.max(scat, gone) * TAU;
+  if (m) { proj(m[9], m[10], m[11]); const R = 2 * F / (D + PZ); if (SX < -R || SX > g.w + R || SY < -R || SY > g.h + R) return; }   // off screen
   for (const p of arr) {
-    if (p.y > rev + p.ph * 0.06 || p.ph < scat * TAU) continue;            // not grown yet / already dissolved
-    let rx = p.nx * ca - p.nz * sa, rz = p.nx * sa + p.nz * ca, ry = p.ny * cp + rz * sp;
-    rz = -p.ny * sp + rz * cp;
+    if (p.y > rev + p.ph * 0.06 || p.ph < cut) continue;                   // not grown yet / already dissolved
+    let x = p.x, y = p.y, z = p.z, nx = p.nx, ny = p.ny, nz = p.nz;
+    if (m) {
+      x = m[0] * p.x + m[1] * p.y + m[2] * p.z + m[9]; y = m[3] * p.x + m[4] * p.y + m[5] * p.z + m[10]; z = m[6] * p.x + m[7] * p.y + m[8] * p.z + m[11];
+      nx = m[0] * p.nx + m[1] * p.ny + m[2] * p.nz; ny = m[3] * p.nx + m[4] * p.ny + m[5] * p.nz; nz = m[6] * p.nx + m[7] * p.ny + m[8] * p.nz;
+    }
+    let rx = nx * ca - nz * sa, rz = nx * sa + nz * ca, ry = ny * cp + rz * sp;
+    rz = -ny * sp + rz * cp;
     if (rz > 0.5 && p.k <= FROST) continue;                                // needles facing away are hidden anyway
-    let x = p.x, y = p.y, z = p.z;
-    if (scat) { const k = scat * scat * 7 * (0.3 + p.ph / TAU); x += p.nx * k; y += (p.ny + 0.8) * k; z += p.nz * k; }
+    if (scat) { const k = scat * scat * 7 * (0.3 + p.ph / TAU); x += nx * k; y += (ny + 0.8) * k; z += nz * k; }
     if (open) { const yl = y - GIFT_H, x0 = x; x = x0 * ct - yl * st + open * 1.5; y = GIFT_H + x0 * st + yl * ct + lift; }
     if (sc !== 1) { x *= sc; z *= sc; y = 2 + (y - 2) * sc; }
     proj(x, y + dy, z);
     const i = g.at(PX, PY, PZ);
     if (i < 0) continue;
-    if (rz > 0) { rx = -rx; ry = -ry; rz = -rz; }                         // two-sided: ribbons and bows show their lit face
+    const back = rz > 0;
+    if (back) { rx = -rx; ry = -ry; rz = -rz; }                            // two-sided: ribbons and bows show their lit face
     const dif = Math.max(0, LX * rx + LY * ry + LZ * rz), fog = 0.6 + 0.4 * clamp01((7 - PZ) / 14);
     let gl, col;
     switch (p.k) {
@@ -202,6 +237,18 @@ function drawPoints(arr, t, { rev = Infinity, scat = 0, dy = 0, sc = 1, open = 0
         const b = (0.5 + 0.5 * Math.sin(p.u * 140 - t * 5)) ** 2;          // pulses chase up the garland
         col = hsl(p.u * 1080 + t * 40, 1, 0.45 + 0.35 * b); gl = b > 0.6 ? STAR : b > 0.25 ? O : MID;
         if (b > 0.5) g.glow(PX, PY, col, 0.05 * b); break;
+      }
+      case PETAL: {                                                        // velvet: dark at the base and heart, bright rims, sheen at grazing angles
+        const s = Math.min(1, (0.22 + 0.78 * dif) * (0.55 + 0.45 * p.v) * (0.6 + 0.4 * (1 - p.u) ** 0.7) + 0.32 * (1 + rz) ** 2 + (p.v > 0.92 ? 0.2 : 0));
+        col = hsl(hue + 12 * p.v - 6 * p.u, 0.92, fog * (0.07 + 0.5 * s)); gl = ramp(s);
+        if (s > 0.85) g.glow(PX, PY, col, 0.02); break;
+      }
+      case LOOSE: {                       // Kay's rose's glyphs; lit through from behind, paler on its back, dark base to a fine bright rim, a glint as it turns
+        const lam = LX * rx + LY * ry + LZ * rz, s = 0.35 + 0.65 * (lam > 0 ? lam : -0.55 * lam), hl = Math.max(0, HX * rx + HY * ry + HZ * rz) ** 24;
+        const rim = p.u > 0.88 || p.v < 0.07 || p.v > 0.93;
+        col = hsl(hue + 12 * p.u - (back ? 6 : 0), back ? 0.75 : 0.92, fog * Math.min(0.75, (0.1 + 0.45 * s) * (0.5 + 0.5 * p.u) + (rim ? 0.12 : 0) + 0.2 * hl));
+        gl = roseRamp(0.1 + 0.5 * s * (back ? 0.75 : 1) + 0.3 * p.u - (rim ? 0.2 : 0) + 0.3 * hl);
+        if (hl > 0.3) g.glow(PX, PY, col, 0.04 * hl); break;
       }
     }
     if (rev - p.y < 0.45) { col = hsl(48, 1, 0.8); gl = p.ph < 3 ? STAR : PLUS; }     // sparkling growth front
@@ -263,6 +310,38 @@ function snow(t, dt) {
   }
 }
 
+function petals(t, dt, scat) {                              // round the tree they fall and swirl, land, lie a while and fade
+  for (const f of TREEFALL) {
+    if (!still) f.T += dt;
+    // a rose comes down upright and lands on its stem tip (1.6 up), then topples onto its side (tilt 1.25, 0.52 up); a petal settles flat
+    const land = (f.y0 - (f.rose ? 1.6 : 0.17)) / f.v, T = Math.min(f.T, land), down = smooth(clamp01((f.T - land) / 0.7));
+    const gone = clamp01((f.T - land - 5) / 1.5), a = f.a + f.w * T, x = f.r * Math.cos(a), y = f.y0 - f.v * T, z = f.r * Math.sin(a);
+    if (gone >= 1) { drop(f, 20); continue; }
+    if (!f.rose) flutter(f, T, 1 - down, x, y, z);
+    else pose(f.m, f.ph + 0.5 * T, (1 - down) * 0.35 * Math.sin(0.8 * T + f.ph) + 1.25 * down, 0.4 * (1 - down) * Math.sin(1.1 * T + 2 * f.ph), x, y - 1.08 * down, z);
+    drawPoints(f.rose ? ROSE : PETL, t, { m: f.m, hue: f.hue, gone, scat, hit: 1 });
+  }
+}
+
+function drift(t, dt) {                                     // behind the present petals drift down, then start again at the top
+  for (const f of GIFTFALL) {
+    if (!still) f.T += dt;
+    const y = f.y0 - f.v * f.T;
+    if (y < YC - 11) { drop(f, YC + 10); continue; }
+    const xc = f.xc * 0.55 * g.w * (D + f.zc) / F;           // spread across the screen at its depth
+    flutter(f, f.T, 1, xc * ca + f.zc * sa, y, f.zc * ca - xc * sa);
+    drawPoints(PETL, t, { m: f.m, hue: f.hue });
+  }
+}
+
+// a falling petal swings like a pendulum: it glides side to side, tips up at each end of a swing and drops fastest in the middle;
+// calm 1 -> 0 lays it flat (0.12 below y) where it landed
+function flutter(f, T, calm, x, y, z) {
+  const ph = f.wf * T + f.ph, sw = Math.sin(ph), yaw = f.ph + 0.25 * T;
+  pose(f.m, yaw, 0.25 * calm * Math.sin(0.7 * T + f.ph), 0.85 * calm * sw,
+    x + 0.45 * sw * Math.cos(yaw), y - 0.12 * (calm * Math.cos(2 * ph) + 1 - calm), z - 0.45 * sw * Math.sin(yaw));
+}
+
 function sparkles(t, dy, sc) {                              // a twinkling ring orbiting the present
   for (let k = 0; k < 150; k++) {
     const a = k / 150 * TAU + t * (k % 3 ? 0.45 : -0.3), r = (3.6 + 0.8 * Math.sin(k * 7.1)) * sc;
@@ -289,6 +368,11 @@ g.resize(ROWS);
 console.assert(P.length > 20000 && G.length > 5000 && GL.length > 500, 'scene too sparse');
 F = 1000; proj(0, YC, 0);
 console.assert(Math.abs(SX - g.w / 2) < 1e-6 && Math.abs(SY - g.h * 0.45) < 1e-6, 'projection off-centre');
+// ...a pose is a pure turn (tilting a quarter turn lays a rose's stem along z), and the small rose is all finite points
+const M = new Float64Array(12); pose(M, 0, Math.PI / 2, 0, 0, 0, 0);
+const up = M[7]; pose(M, 1, 2, 3, 0, 0, 0);
+console.assert(Math.abs(up - 1) < 1e-9 && Math.abs(M[0] ** 2 + M[3] ** 2 + M[6] ** 2 - 1) < 1e-9 && Math.abs(M[0] * M[1] + M[3] * M[4] + M[6] * M[7]) < 1e-9
+  && ROSE.length > 2000 && [...ROSE, ...PETL].every(p => Number.isFinite(p.x + p.y + p.z + p.nx)), 'rose pose or model broken');
 
 // modes: tree (grows in) -> leave (tree bursts apart) -> gift (present drops in) -> open (lid flies off) or back (shrinks) -> tree
 let mode = 'tree', since = 0, last = 0, target = null;
@@ -303,12 +387,14 @@ function frame(ms) {
     const grow = still || mode === 'leave' ? 1 : clamp01(T / 2.6), scat = mode === 'leave' ? clamp01(T / 0.8) : 0;
     snow(t, dt);
     drawPoints(P, t, { rev: grow < 1 ? -0.5 + grow * (TOP + 1) : Infinity, scat, hit: 1 });
+    petals(t, dt, scat);
     drawRing(t, grow, scat);
     star(t, scat ? 1 - scat : still ? 1 : backOut(clamp01((T - 2.4) / 0.6)));
     if (scat >= 1) { mode = 'gift'; since = t; }
   } else {
     F *= 1.6;
     snow(t, dt);
+    drift(t, dt);
     const e = clamp01(T / (mode === 'back' ? 0.45 : 0.9)), open = mode === 'open' ? (still ? 1 : clamp01(T / 1.1)) : 0;
     const dy = YC - 2 + (mode === 'gift' && !still ? (1 - bounce(e)) * 10 : 0) + (still ? 0 : 0.12 * Math.sin(t * 1.7));
     const sc = mode === 'back' ? 1 - e : 1;
