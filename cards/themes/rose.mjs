@@ -2,6 +2,7 @@
 // Card text: top block, a line of ---, middle block, a line of ---, bottom block.
 // The hub (index.html) reuses head and leaf for the small roses falling round its tree, and ramp for its petals.
 import { grid, glyphs, hsl, surface, stars, still } from '../ascii.mjs';
+import { message } from '../theme.mjs';
 
 const TAU = Math.PI * 2;
 const STEM = 2.6, HEAD = 1.55, YC = 2.2, D = 10, PITCH = 0.55, ROWS = 165;
@@ -51,36 +52,44 @@ export const leaf = (y0, dir, len, flut) => (s, v) => {
   return [bx + dx * along - dz * w, y0 + lift, bz + dz * along + dx * w];
 };
 
+// a little vampire in the bottom-right corner who waves now and then, and blinks
+const put = (rows, r, c, ch) => rows.map((s, i) => i === r ? s.slice(0, c) + ch + s.slice(c + 1) : s);
+const REST = ['     _/V\\_        ', '    ( o o )       ', '     \\v_v/        ', '  /\\__\\_/__/\\     ',
+  ' /   / | \\   \\    ', '/   /  |  \\   \\   ', '\\__/  | |  \\__/   '];
+const BLINK = put(put(REST, 1, 6, '-'), 1, 8, '-');
+const arm = (hand, fore, at) => [[0, hand, 'o'], [1, at, fore], [2, 14, '/'], [3, 13, '_']].reduce((f, [r, c, ch]) => put(f, r, c, ch), REST);
+const WAVE = [arm(16, '/', 15), arm(15, '|', 15), arm(13, '\\', 14)];   // the hand swings out, up, and in
+const tone = (r, c, ch) => ch === ' ' ? '' : r === 1 && (c === 6 || c === 8) ? 'e' : r === 2 && ch === 'v' ? 'f'
+  : r === 0 && c < 11 ? 'h' : (r === 1 && (c === 4 || c === 10)) || (r === 2 && c < 11) || (r === 0 && ch === 'o') ? 's'
+  : (r === 3 && [2, 3, 11, 12].includes(c)) || (r > 3 && r < 6 && c === 7) ? 'r' : 'c';   // eyes, fangs, hair, skin, red collar, cape
+console.assert([REST, BLINK, ...WAVE].every(f => f.length === 7 && f.every(l => l.length === 18)), 'vampire frames must line up');
+
+function vampire() {
+  const pre = Object.assign(document.createElement('pre'), { className: 'vamp' });
+  pre.setAttribute('aria-hidden', 'true');
+  document.body.append(pre);
+  document.body.classList.add('has-vamp');
+  const show = f => pre.replaceChildren(...f.flatMap((line, r) => [...line].map((ch, c) => {
+    const k = tone(r, c, ch);
+    return k ? Object.assign(document.createElement('span'), { className: 'v' + k, textContent: ch }) : ch;
+  }).concat('\n')));
+  show(REST);
+  if (still) return;
+  const wait = ms => new Promise(res => setTimeout(res, ms));
+  (async () => {
+    await wait(4000);
+    for (;;) {
+      for (const i of [0, 1, 2, 1, 0, 1, 2, 1, 0]) { show(WAVE[i]); await wait(150); }
+      show(REST);
+      for (let n = 1 + (Math.random() * 2 | 0); n--;) { await wait(1800 + Math.random() * 2200); show(BLINK); await wait(140); show(REST); }
+      await wait(1500 + Math.random() * 2500);
+    }
+  })();
+}
+
 export default function rose(text) {
-  const parts = text.trim().split(/\n-{3,}\n/).map(s => s.trim());
-  const [top = '', mid = '', bot = ''] = parts;
-
-  // ---- message on the left ----
-  document.body.classList.add('rose');
-  document.documentElement.classList.add('rose');
-  const box = document.createElement('main');
-  box.className = 'rose-msg';
-  const el = (tag, cls, txt = '') => Object.assign(document.createElement(tag), { className: cls, textContent: txt });
-  const h = el('h1', 'top'), m = el('p', 'mid'), b = el('p', 'bot');
-  const sr = el('p', 'sr', [top, mid, bot].join('\n\n'));
-  for (const x of [h, m, b]) x.setAttribute('aria-hidden', 'true');   // screen readers get `sr` in one go
-  const g1 = el('div', 'grp'), g2 = el('div', 'grp'), g3 = el('div', 'grp');
-  g1.append(h, el('p', 'orn', '·:·:·:·~*~·:·:·:·'));
-  g2.append(m);
-  g3.append(el('p', 'orn', "@}-,-'---"), b);
-  const back = document.querySelector('body > a');
-  if (back) g3.append(back);
-  box.append(sr, g1, g2, g3);
-  document.body.append(box);
-
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  async function type(node, s, ms) {
-    node.classList.add('typing');
-    for (let i = 1; i <= s.length; i++) { node.textContent = s.slice(0, i); await sleep(ms); }
-    node.classList.remove('typing');
-  }
-  if (still) { h.textContent = top; m.textContent = mid; b.textContent = bot; }
-  else (async () => { await sleep(1400); await type(h, top, 70); await sleep(400); await type(m, mid, 24); await sleep(400); await type(b, bot, 55); })();
+  message(text, 352, 346, ['·:·:·:·~*~·:·:·:·', "@}-,-'---"]);   // the words, typed out down the left
+  vampire();
 
   // ---- the rose ----
   const cv = document.createElement('canvas');

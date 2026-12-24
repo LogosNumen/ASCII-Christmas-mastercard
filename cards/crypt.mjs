@@ -5,7 +5,7 @@ const enc = new TextEncoder();
 const b64 = bytes => btoa(String.fromCharCode(...bytes));
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
-export const normalize = code => code.trim().toLowerCase();
+export const normalize = code => code.trim().toLowerCase().replace(/\s+/g, '-');   // "purple walrus" -> purple-walrus
 export const isValidCode = code => /^[a-z0-9-]{1,60}$/.test(code);
 
 export async function derive(code) {
