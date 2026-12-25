@@ -19,7 +19,7 @@ export function message(text, hue, tint, [orn1, orn2]) {
   root.style.setProperty('--h', hue); root.style.setProperty('--t', tint);
   document.body.classList.add('themed');
   const el = (tag, cls, txt = '') => Object.assign(document.createElement(tag), { className: cls, textContent: txt });
-  const box = el('main', 'msg'), h = el('h1', 'top'), m = el('p', 'mid'), b = el('p', 'bot');
+  const box = el('main', 'msg'), h = el('h1', 'top'), m = el('p', mid.length > 450 ? 'mid long' : 'mid'), b = el('p', 'bot');
   for (const x of [h, m, b]) x.setAttribute('aria-hidden', 'true');   // screen readers get the `sr` copy in one go
   const g1 = el('div', 'grp'), g2 = el('div', 'grp'), g3 = el('div', 'grp');
   g1.append(h, el('p', 'orn', orn1)); g2.append(m); g3.append(el('p', 'orn', orn2), b);

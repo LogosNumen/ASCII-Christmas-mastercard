@@ -23,11 +23,13 @@ html.themed { background: radial-gradient(ellipse 55% 70% at 66% 45%, hsl(var(--
 body.themed #card { display: none; }
 .msg { position: fixed; top: 0; bottom: 0; left: max(16px, 6vw); width: min(34rem, 40vw); white-space: pre-line;
        display: flex; flex-direction: column; justify-content: space-between;
-       padding: 9vh 0 6vh; box-sizing: border-box; color: #f4f1e8; overflow-y: auto; }   /* long words scroll on short screens */
+       padding: 9vh 0 6vh; box-sizing: border-box; color: #f4f1e8;
+       overflow-y: auto; scrollbar-width: thin; scrollbar-color: hsl(44 40% 35%) transparent; }   /* long words scroll on short screens */
 .msg p { margin: 0; }
 .msg .top { margin: 0; font-size: clamp(28px, 4.2vw, 58px); line-height: 1.1; font-weight: 700;
             color: hsl(var(--h) 85% 62%); text-shadow: 0 0 18px hsl(var(--h) 90% 50% / .55); }
 .msg .mid { font-size: clamp(15px, 1.45vw, 20px); line-height: 1.75; text-shadow: 0 0 10px #000; }
+.msg .long { font-size: 15px; line-height: 1.5; }              /* several paragraphs: smaller, so more fits on one screen */
 .msg .bot { font-size: clamp(16px, 1.7vw, 23px); line-height: 1.5; color: hsl(44, 90%, 64%);
             text-shadow: 0 0 14px hsl(44 90% 50% / .4); }
 .msg .orn { color: hsl(44, 90%, 60%); opacity: .8; white-space: pre; margin: .7em 0; }
